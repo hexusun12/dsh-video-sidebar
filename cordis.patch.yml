@@ -1,0 +1,6 @@
+# Bundle patch for dsh-video-sidebar.
+# One Host row: it registers the Range-capable /dsh-video-sidebar/* routes.
+# The browser half is loaded by DSH's client module loader from `./client`.
+- insert:
+    - id: video-sidebar
+      name: 'dsh-video-sidebar'

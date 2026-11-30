@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Video sidebar",
+    "description": "Opens local video files in the right sidebar with a player: play/pause, seek, back/forward 5 s, screenshot, volume and fullscreen."
+  }
+}
