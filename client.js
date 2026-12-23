@@ -18,6 +18,15 @@
  * byte route supports HTTP Range, so the slider seeks without downloading the
  * whole file.
  *
+ * The same player works on a PAIRED REMOTE page (`/pair-app` opened on a phone
+ * over the LAN or the desktop's tunnel). Two details make that work:
+ *   - `/resolve` is called with the cookieless device credential the remote
+ *     plugin's boot patch issued (`sessionStorage['dsh-remote-device']`),
+ *     because such a page has no browser-auth cookie; and
+ *   - the stream URL it returns is same-origin and relative, so the phone
+ *     streams from its own origin instead of dialling the desktop's loopback.
+ * Neither touches the desktop page, which keeps the plain cookie path.
+ *
  * Playback is remembered per file in `localStorage`. A tab body is unmounted and
  * rebuilt when the user switches to another session, so a returning file re-opens
  * paused at the frame it was left at; only a never-opened file starts by itself.
@@ -27,7 +36,7 @@
  * registration is an effect owned by the plugin context.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-video-sidebar',
+  id: '@local/dsh-video-sidebar',
   factory(require) {
     let React = null
     try {
@@ -39,7 +48,7 @@ window.__ModuleLoader__.load({
     if (React === null) return { inject: [], apply() {} }
 
     const h = React.createElement
-    const PKG = 'dsh-video-sidebar'
+    const PKG = '@local/dsh-video-sidebar'
     const NS = 'dsh-video-sidebar'
     /** Tab type identity: `kind` is the tab's discriminator, `id` keys its body registration. */
     const TAB_ID = PKG
@@ -69,6 +78,9 @@ window.__ModuleLoader__.load({
      */
     const MEMORY_KEY = NS + ':playback-memory/v1'
     const MEMORY_KEEP = 60
+    /** `@linxin666/dsh-remote-web-ui`: paired-device credential key + header. */
+    const DEVICE_STORAGE_KEY = 'dsh-remote-device'
+    const DEVICE_HEADER = 'x-dsh-remote-device'
 
     function readMemory() {
       try {
@@ -264,13 +276,44 @@ window.__ModuleLoader__.load({
       return `${stem}-${hh}-${mm}-${ss}.png`
     }
 
-    /** Whether relative Host URLs need an absolute direct origin (desktop shell). */
+    /** Whether relative Host URLs need an absolute direct origin.
+     *
+     * The desktop shell's `dsh-app://app/` page is a custom protocol, but the
+     * Electron main process forwards every `dsh-app://app/<path>` request to
+     * the Host (with its private desktop cookie). A relative URL therefore
+     * stays same-origin and authenticated; an absolute `http://127.0.0.1`
+     * URL would be cross-site and rejected by the Host's Origin fence.
+     */
     function pageNeedsDirect() {
       try {
-        return !/^https?:$/.test(new URL(location.href).protocol)
+        const protocol = new URL(location.href).protocol
+        if (protocol === 'dsh-app:') return false
+        return !/^https?:$/.test(protocol)
       } catch {
         return false
       }
+    }
+
+    /**
+     * Credentials to send with `/resolve`, as headers.
+     *
+     * The page's own cookies are sent by `credentials: 'same-origin'` — that
+     * is the desktop case. A PAIRED REMOTE page (`/pair-app` on a LAN address
+     * or a tunnel) holds no browser-auth cookie at all: it was served off the
+     * device pairing cookie, and `@linxin666/dsh-remote-web-ui`'s boot patch
+     * attaches the cookieless device credential as a header on every gated
+     * fetch. Read it from `sessionStorage` under the documented key (values
+     * are used only for this same-origin call; nothing is logged).
+     */
+    function remoteDeviceHeaders() {
+      const headers = {}
+      try {
+        const device = window.sessionStorage.getItem(DEVICE_STORAGE_KEY)
+        if (typeof device === 'string' && device !== '') headers[DEVICE_HEADER] = device
+      } catch {
+        /* storage blocked: the cookie path still works on the desktop */
+      }
+      return headers
     }
 
     /**
@@ -344,7 +387,7 @@ window.__ModuleLoader__.load({
         let alive = true
         setSource({ status: 'loading' })
         const url = RESOLVE_ROUTE + '?direct=' + (pageNeedsDirect() ? '1' : '0') + '&p=' + encodeURIComponent(filePath)
-        fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+        fetch(url, { credentials: 'same-origin', cache: 'no-store', headers: remoteDeviceHeaders() })
           .then((response) => {
             // This marker separates "our route answered" from the SPA fallback answering anything.
             if (response.headers.get('x-dsh-video-sidebar') === null) throw { reason: 'noServer' }
@@ -597,7 +640,6 @@ window.__ModuleLoader__.load({
       const ratio = duration > 0 ? Math.min(1, Math.max(0, state.at / duration)) : 0
       const bufferRatio = duration > 0 ? Math.min(1, Math.max(0, state.buffered / duration)) : 0
       const sizeLabel = fmtSize(size)
-      const cover = src + '#t=0.1'
 
       const errorFor = (code) => {
         if (code === 1) return t('aborted', ZH.aborted)
@@ -621,8 +663,7 @@ window.__ModuleLoader__.load({
           h('video', {
             ref: videoRef,
             className: 'dvs-video',
-            src: cover,
-            crossOrigin: 'anonymous',
+            src: src,
             playsInline: true,
             preload: 'metadata',
             tabIndex: -1,
