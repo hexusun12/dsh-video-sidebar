@@ -85,7 +85,7 @@ dsh plugin --profile <profile> add github:hexusun12/dsh-video-sidebar
 
 ## 已知限制
 
-- **桌面壳（`dsh-app://`）**：页面不在 http(s) 源上时，经壳转发的媒体请求在 Chromium 里不可 seek（进度条会弹回），插件会自动向 Host 换一个直连 `http://127.0.0.1:<port>` 的短期地址；宿主没绑在回环地址上时拿不到该地址，退回转发地址、只有进度条受影响。浏览器直接访问 `http://127.0.0.1:<port>` 时没有这个问题。
+- **桌面壳（`dsh-app://`）**：播放器在 `dsh-app://app/` 页面里用**同源相对 URL** 请求 Host 路由，由 Electron 主进程把 `dsh-app://app/<path>` 转发到 Host 并注入桌面私有 cookie、剥离 `Origin`/`Sec-Fetch-Site`。千万不要改成直连 `http://127.0.0.1:<port>` 的绝对地址：那会变成跨源请求，被 DSH 的 `isTrustedRequest` Origin 围栏直接 `403`（视频完全不能播）。转发保留 `Range` 等请求头，可选拖动。浏览器直接访问 `http://127.0.0.1:<port>` 时同样走相对路径、无此问题。
 - **编码**：能播什么由宿主 Chromium 决定，逐格式的实测结论见上面「支持格式」。不在认领列表的容器（`avi/flv/wmv/ts/mpg`）仍走 DSH 原生的「不可预览」。
 - **截图**存到浏览器的下载目录，不写回工作区。
 - **播放记忆**按绝对路径匹配：文件被移动、改名或换成另一段视频后，旧位置对不上，会退化成从 0:00 暂停等待；清浏览器缓存/换浏览器后记忆也清空。只保留最近播放的 60 个文件。
